@@ -159,28 +159,28 @@ async function send(){
 async function goPay(){busy=true;view();let r;try{r=await pay('start',token)}catch{}busy=false;if(r?.ok)return location.assign(r.url);view('דף התשלום לא נפתח. נסו שוב, או התקשרו אלינו.')}
 
 // ---- the order after it was sent
-const HEAD={pay:'מחכה לתשלום',new:'קיבלנו',making:'בהכנה',waits:'יש שאלה',ready:'מוכן',gone:'בתיאבון',cancelled:'בוטלה',none:'לא נמצאה'};
-const LEAD={pay:'ההזמנה תגיע למטבח אחרי התשלום.',new:'ההזמנה אצלנו. נתחיל להכין לקראת שעת האיסוף.',making:'מכינים עכשיו.',waits:'משהו אזל. בחרו מה לעשות.',ready:'אפשר לבוא לאסוף.',gone:'ההזמנה נמסרה. תודה!',cancelled:'ההזמנה בוטלה.',none:'הקישור לא נכון, או שההזמנה לא קיימת.'};
+const HEAD={pay:'מחכה לתשלום',new:'קיבלנו',making:'בהכנה',waits:'יש שאלה',ready:'מוכן',gone:'בתיאבון',cancelled:'בוטלה',void:'לא נקלטה',none:'לא נמצאה'};
+const LEAD={pay:'ההזמנה תגיע למטבח אחרי התשלום.',new:'ההזמנה אצלנו. נתחיל להכין לקראת שעת האיסוף.',making:'מכינים עכשיו.',waits:'משהו אזל. בחרו מה לעשות.',ready:'אפשר לבוא לאסוף.',gone:'ההזמנה נמסרה. תודה!',cancelled:'ההזמנה בוטלה.',void:'התשלום לא התקבל במלואו, או שהמקום כבר נסגר. ההזמנה לא נכנסה לעבודה, ונחזיר לכם את מה ששולם.',none:'הקישור לא נכון, או שההזמנה לא קיימת.'};
 // brought by a courier: the state of the kitchen and of the courier, as one thing
 const RIDE={head:{way:'בדרך',done:'בתיאבון',failed:'אין שליח'},lead:{call:'ההזמנה אצלנו. מזמינים לכם שליח.',called:'ההזמנה אצלנו, והשליח הוזמן.',coming:'השליח בדרך לקחת את ההזמנה.',way:'השליח בדרך אליכם.',done:'ההזמנה הגיעה. תודה!',failed:'לא נמצא שליח. נתקשר אליכם, ומחיר המשלוח יוחזר.'}};
 function question(l){const a=l.ask,left=Math.max(0,Math.ceil((new Date(a.until)-Date.now())/6e4)),what=a.lacks.join(', ');
   return`<div class="ask"><h3>${esc(l.name)}: חסר: ${esc(what)}</h3><p>מה תרצו?</p><div class="ans">${a.swaps.map(s=>`<button class="go" data-ans="swap" data-t="${a.token}" data-w="${esc(s)}">${esc(s)} במקום</button>`).join('')}<button class="go" data-ans="without" data-t="${a.token}">לקבל בלי ${esc(what)}</button><button class="go line" data-else="${l.n}" data-t="${a.token}">מנה אחרת מהתפריט</button><button class="go line" data-ans="cancel" data-t="${a.token}">לבטל את המנה</button></div><p class="d">${a.silent==='cancel'?'בלי תשובה המנה תבוטל':`בלי תשובה המנה תצא בלי ${esc(what)}`}, בעוד ${left<2?'דקה':left+' דקות'}.</p></div>`}
 function view(msg=''){
   document.querySelector('.back').hidden=true;
-  const o=order;$('chips').hidden=true;if(!o)return;const s=o.state,h=!['pay','cancelled','none','waits'].includes(s)&&o.ship&&o.ship.state!=='stopped'?o.ship:null;
+  const o=order;$('chips').hidden=true;if(!o)return;const s=o.state,h=!['pay','cancelled','void','none','waits'].includes(s)&&o.ship&&o.ship.state!=='stopped'?o.ship:null;
   $('title').textContent=h&&RIDE.head[h.state]||HEAD[s]||'';$('lead').textContent=h&&RIDE.lead[h.state]||LEAD[s]||'';
   if(s==='none'){$('main').className='mine';$('main').innerHTML='<a class="go" href="order.html">להזמנה חדשה</a>';return}
-  const step=h?(h.state==='done'?3:s==='gone'?2:s==='new'?0:1):{new:0,waits:1,making:1,ready:2,gone:3}[s],live=!['gone','cancelled','pay'].includes(s);
+  const step=h?(h.state==='done'?3:s==='gone'?2:s==='new'?0:1):{new:0,waits:1,making:1,ready:2,gone:3}[s],live=!['gone','cancelled','void','pay'].includes(s);
   const html=`${o.no?`<p class="no">הזמנה <b>${esc(o.no)}</b>${s!=='cancelled'&&s!=='gone'&&!o.ship?` · איסוף ${sameDay(o.pickup_at,o.now)?'היום':day(o.pickup_at)} ב-<b>${hour(o.pickup_at)}</b>`:''}</p>`:''}
   ${step!=null?`<ol class="steps">${(o.ship?['התקבלה','בהכנה','בדרך','הגיעה']:['התקבלה','בהכנה','מוכנה']).map((t,i)=>`<li class="${step>=i?'on':''}">${t}</li>`).join('')}</ol>`:''}
-  ${o.ship&&s!=='cancelled'?`<div class="ride"><p><b>${esc(o.ship.to)}</b></p>${o.ship.eta&&!['done','failed','stopped'].includes(o.ship.state)?`<p>אצלכם בערך ב-<b>${hour(o.ship.eta)}</b></p>`:''}${o.ship.track&&!['done','failed','stopped'].includes(o.ship.state)?`<a class="go line" href="${esc(o.ship.track)}" target="_blank" rel="noreferrer">איפה השליח</a>`:''}</div>`:''}
+  ${o.ship&&s!=='cancelled'&&s!=='void'?`<div class="ride"><p><b>${esc(o.ship.to)}</b></p>${o.ship.eta&&!['done','failed','stopped'].includes(o.ship.state)?`<p>אצלכם בערך ב-<b>${hour(o.ship.eta)}</b></p>`:''}${o.ship.track&&!['done','failed','stopped'].includes(o.ship.state)?`<a class="go line" href="${esc(o.ship.track)}" target="_blank" rel="noreferrer">איפה השליח</a>`:''}</div>`:''}
   ${o.lines.filter(l=>l.ask).map(question).join('')}
   ${s==='pay'?`<button class="go" data-pay ${busy?'disabled':''}>${busy?'פותחים את דף התשלום…':`לתשלום · ${ils(o.total)}`}</button>`:''}${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}
   <ul class="cart">${o.lines.map(l=>`<li class="${l.state==='cancelled'?'cut':''}"><div class="t"><h3>${esc(l.name)}${l.qty>1?` ×${l.qty}`:''}</h3><i></i><b>${ils(l.price*l.qty)}</b></div>${l.note?`<p>${esc(l.note)}</p>`:''}${l.went?.length&&l.state!=='cancelled'?`<p class="chg">${l.instead?`${esc(l.instead)} במקום ${esc([].concat(l.went).join(', '))}`:`יוצאת בלי ${esc([].concat(l.went).join(', '))}`}</p>`:''}${l.state==='cancelled'?`<p class="chg">${l.mine?'ביטלתם את המנה':`בוטלה${l.lacks?.length?'. חסר: '+esc(l.lacks.join(', ')):''}`}</p>${l.again&&s!=='gone'?`<button class="go line small" data-else="${l.n}">לבחור משהו במקום</button>`:''}`:''}</li>`).join('')}</ul>
   ${o.note?`<p class="d">הערה: ${esc(o.note)}</p>`:''}
   <dl>${o.ship&&!['failed','stopped'].includes(o.ship.state)&&s!=='cancelled'?`<div><dt>השליח</dt><dd>${ils(o.ship.price)}</dd></div>`:''}<div><dt>סך הכול</dt><dd>${ils(o.total)}</dd></div>${+o.paid?`<div><dt>שולם באתר</dt><dd>${ils(o.paid)}</dd></div>`:''}${+o.due&&s!=='pay'&&s!=='cancelled'?`<div class="big"><dt>לתשלום באיסוף</dt><dd>${ils(o.due)}</dd></div>`:''}${+o.refund?`<div class="big"><dt>נחזיר לכם</dt><dd>${ils(o.refund)}</dd></div>`:''}</dl>
   ${live?'<p class="d">השאירו את הדף פתוח: אם משהו ייגמר, נשאל אתכם כאן.</p>':''}
-  ${s==='gone'||s==='cancelled'?'<a class="go" href="order.html">להזמנה חדשה</a>':''}`;
+  ${s==='gone'||s==='cancelled'||s==='void'?'<a class="go" href="order.html">להזמנה חדשה</a>':''}`;
   if(html===shown&&$('main').className==='mine')return;const asked=!shown.includes('class="ask"')&&html.includes('class="ask"');shown=html;$('main').className='mine';$('main').innerHTML=html;if(asked){navigator.vibrate?.(200);document.querySelector('.ask').scrollIntoView({block:'center'})}
 }
 let timer,checks=0,asked=0;
@@ -192,7 +192,7 @@ async function look(){
     if(o.ship&&(o.ship.state==='call'&&o.no&&o.state!=='cancelled'||o.state==='cancelled'&&['called','coming'].includes(o.ship.state))&&Date.now()-asked>20000){asked=Date.now();courier({do:'go',token}).catch(()=>{})}   // the server decides whether anything is owed
     order=o;if(o.state!=='waits')$('sheet').open&&$('sheet').dataset.at==='else'&&!o.lines.some(l=>l.again)&&$('sheet').close();view()
   }catch{if(!order)$('main').innerHTML='<p class="wait">ההזמנה לא נטענה. מנסים שוב…</p>'}}
-  if(!['gone','none'].includes(order?.state)||order?.state==='gone'&&['call','called','coming','way'].includes(order.ship?.state))timer=setTimeout(look,order?.state==='cancelled'?30000:5000)
+  if(!['gone','none','void'].includes(order?.state)||order?.state==='gone'&&['call','called','coming','way'].includes(order.ship?.state))timer=setTimeout(look,order?.state==='cancelled'?30000:5000)
 }
 async function answer(t,a,w){if(busy)return;busy=true;try{await rpc('delivery_ask_answer',{p_token:t,p_answer:a,p_pick:w??null})}catch{busy=false;return view('התשובה לא נשלחה. נסו שוב.')}busy=false;look()}
 async function other(n,ask){await load();if(!menu)return;const was=order.lines.find(l=>l.n===n)?.name,has=s=>+s.items.some(d=>d.name===was);sheet('else',`<h2 id="st">משהו אחר</h2><p class="d">מה שיש עכשיו${order?.pay==='online'?`, עד ${ils(order.refund||order.lines.find(l=>l.n===n)?.price||0)}`:''}.${order?.pay==='online'?' מה שנשאר נחזיר לכם.':' ההפרש במחיר יחושב לבד.'}</p>${[...menu.sections].sort((a,z)=>has(z)-has(a)).map(s=>[s,s.items.filter(d=>!d.out&&!late(d,order?.pickup_at)&&(order?.pay!=='online'||cost(d)<=(+order.refund||+(order.lines.find(l=>l.n===n)?.price||0))))]).filter(x=>x[1].length).map(([s,it])=>`<h3 class="part-h">${esc(s.name)}</h3>${it.map(d=>`<button class="dish" data-inst="${d.id}"><span class="t"><b>${esc(d.name)}</b><i></i><b>${ils(cost(d))}</b></span>${lack(d)}</button>`).join('')}`).join('')}`);sheet.n={n,ask}}
