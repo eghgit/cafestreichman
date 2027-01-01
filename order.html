@@ -52,7 +52,7 @@ fieldset{border:0;padding:0;margin:22px 0 0;scroll-margin-top:12px}legend{font-w
 @media(max-width:760px){main.menu{columns:1}.dish .d{padding-inline-end:20px}}@media print{.bar{display:none}}
 .back[hidden]{display:none}
 .addr{display:grid;grid-template-columns:repeat(3,1fr);gap:0 10px}.addr .wide{grid-column:1/-1}.addr .f{min-width:0}.sum{background:#fbf3df;border-radius:16px;padding:10px 16px}.ride{border:2px solid var(--gold);border-radius:20px;padding:14px 18px;margin:18px 0}.ride p{padding:0}.ride .go{margin-top:12px}
-.d.paid,.d.ask-price{margin-top:16px}.how{margin:0 0 28px}.how .d{margin-top:10px}
+.d.paid,.d.ask-price{margin-top:16px}.how{margin:0 0 28px}.saved{margin-top:12px}
 </style>
 </head>
 <body>
@@ -70,14 +70,15 @@ const API=location.hostname==='localhost'?location.origin:'https://gecmgjuzdmlky
 const $=id=>document.getElementById(id),esc=t=>String(t??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),ils=n=>`${Number.isInteger(+n)?+n:(+n).toFixed(2)}\u00a0₪`;
 const post=async(path,body)=>{const r=await fetch(API+path,{method:'POST',headers:{apikey:KEY,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout?.(15000)});const j=await r.json().catch(()=>null);if(!r.ok&&!j?.why)throw new Error(r.status);return j},rpc=(f,a)=>post('/rest/v1/rpc/'+f,a),pay=(d,token)=>post('/functions/v1/site-pay',{do:d,token}),courier=b=>post('/functions/v1/site-ship',b);
 const mem={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-const me=mem.get('order-me',{who:'',phone:''}),form={at:'',note:'',pay:'',ok:false,way:new URLSearchParams(location.search).get('way')==='ship'?'ship':'self'};
+const me=mem.get('order-me',{who:'',phone:''}),form={at:'',note:'',pay:'',ok:false,way:new URLSearchParams(location.search).get('way')==='self'?'self':'ship'};
 let quote,menu,cart=mem.get('order-cart',[]),token=new URLSearchParams(location.search).get('o'),order,pick,busy=false,shown='';
 const TZ=()=>menu?.tz||order?.tz||'Asia/Jerusalem',hour=t=>new Date(t).toLocaleTimeString('he-IL',{timeZone:TZ(),hour:'2-digit',minute:'2-digit'}),day=t=>new Date(t).toLocaleDateString('he-IL',{timeZone:TZ(),weekday:'long',day:'numeric',month:'numeric'}),sameDay=(a,b)=>day(a)===day(b);
 // breakfast is served until noon: late(d) says whether the chosen hour, or every hour there is, comes after it
 // a dish that takes longer than the usual wait moves the first hour there is
 const long=()=>Math.max(0,...cart.map(l=>dish(l.id)?.mins||0)),hours=()=>{const n=long(),from=Math.max(Date.now(),Date.parse(menu.now))+n*6e4;return n?menu.slots.filter(t=>Date.parse(t)>=from):menu.slots};
 const clock=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:TZ(),hour:'2-digit',minute:'2-digit'}),late=(d,at)=>d.until&&(at?clock(at)>d.until:!menu.slots.some(t=>clock(t)<=d.until));
-// a dish may cost more when it is brought (handling and packing). Both prices come from NIJI, whole: no percentage is added here or at the end
+// a dish may cost more when it is brought (handling and packing). Both prices come from NIJI, whole: no percentage is worked out here. The menu is read at the delivery price, as on the site, and choosing pickup in the cart brings it down to the regular one.
+// Where no courier is offered there is one price, the regular one
 const brought=()=>token?!!order?.ship&&!['failed','stopped'].includes(order.ship.state):byCourier(),cost=d=>+(brought()&&d.ship_price||d.price),dearer=()=>menu.sections.some(s=>s.items.some(d=>d.ship_price));
 const dish=id=>menu?.sections.flatMap(s=>s.items).find(i=>i.id===id);
 
@@ -100,11 +101,12 @@ function list(){
   $('title').textContent='הזמנה';const open=menu.state==='open',first=menu.slots?.[0];
   $('lead').textContent=open?`${menu.ship?'איסוף עצמי או משלוח עד הבית':'איסוף עצמי'}. הכי מוקדם: ${menu.today?'היום':day(first)} ב-${hour(first)}`:STATE[menu.state]+(menu.state==='paused'&&menu.back_at?` חוזרים ב-${hour(menu.back_at)}.`:'');
   $('chips').hidden=!open;
-  const html=!open?`<p class="wait">${STATE[menu.state]}<br><a class="call dark" href="tel:+97237776363"><bdi dir="ltr">${PHONE}</bdi></a></p>`:(canShip()?`<div class="how">${ways('way0')}${dearer()?`<p class="d">${byCourier()?'המחירים כאן כוללים טיפול ואריזה למשלוח. מחיר השליח נקבע לפי הכתובת.':'באיסוף עצמי המחיר נמוך יותר: בלי טיפול ואריזה.'}</p>`:''}</div>`:menu.ship?'<p class="d how">מנה בסל דורשת הכנה של יותר משעה, ולכן ההזמנה הזאת באיסוף עצמי.</p>':'')+menu.sections.map((s,i)=>`<section id="s${i}"><h2>${esc(s.name)}</h2><ul>${s.items.map(d=>`<li><button class="dish" data-add="${d.id}" ${d.out||late(d)?'disabled':''}><span class="t"><h3>${esc(d.name)}</h3><i></i><b>${d.out?'אזל':late(d)?'לא עכשיו':ils(cost(d))}</b></span>${d.text?`<span class="d">${esc(d.text)}</span>`:''}${lack(d)}</button></li>`).join('')}</ul></section>`).join('');
+  const html=!open?`<p class="wait">${STATE[menu.state]}<br><a class="call dark" href="tel:+97237776363"><bdi dir="ltr">${PHONE}</bdi></a></p>`:(canShip()&&dearer()?`<p class="d how">${byCourier()?'המחירים בתפריט מתייחסים להזמנת משלוח (כולל דמי טיפול ואריזה). מחיר השליח נוסף לפי הכתובת.':'המחירים לאיסוף עצמי.'}</p>`:canShip()?'':menu.ship?'<p class="d how">מנה בסל דורשת הכנה של יותר משעה, ולכן ההזמנה הזאת באיסוף עצמי.</p>':'')+menu.sections.map((s,i)=>`<section id="s${i}"><h2>${esc(s.name)}</h2><ul>${s.items.map(d=>`<li><button class="dish" data-add="${d.id}" ${d.out||late(d)?'disabled':''}><span class="t"><h3>${esc(d.name)}</h3><i></i><b>${d.out?'אזל':late(d)?'לא עכשיו':ils(cost(d))}</b></span>${d.text?`<span class="d">${esc(d.text)}</span>`:''}${lack(d)}</button></li>`).join('')}</ul></section>`).join('');
   if(html===shown)return;shown=html;$('main').className='menu';$('main').innerHTML=html;
   $('chips').innerHTML=menu.sections.map((s,i)=>`<a href="#s${i}">${esc(s.name)}</a>`).join('')
 }
-const ways=n=>`<fieldset><legend>איך לקבל</legend><div class="opts">${[['self','איסוף עצמי'],['ship','משלוח עם שליח של וולט']].map(([v,t])=>`<label class="opt"><input type="radio" name="${n}" data-way value="${v}" ${form.way===v?'checked':''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
+const less=()=>cart.reduce((n,l)=>{const d=dish(l.id);return n+(d&&!d.out&&d.ship_price?(d.ship_price-d.price)*l.qty:0)},0);   // what pickup takes off this cart, in shekels
+const ways=()=>`<fieldset><legend>איך לקבל</legend><div class="opts">${[['ship','משלוח עם שליח של וולט'],['self','איסוף עצמי']].map(([v,t])=>`<label class="opt"><input type="radio" name="way" value="${v}" ${form.way===v?'checked':''}><span>${t}${v==='self'&&less()?` <em>פחות ${ils(less())}</em>`:''}</span></label>`).join('')}</div>${form.way==='self'&&less()?`<p class="d saved" role="status">בלי טיפול ואריזה למשלוח, המחיר ירד ב-<b>${ils(less())}</b>. לתשלום: <b>${ils(food())}</b></p>`:''}</fieldset>`;
 const lack=d=>{const n=[...d.parts.filter(p=>p.out).map(p=>p.name),...(d.less||[])];return n.length&&!d.out?`<span class="less">היום בלי ${esc(n.join(', '))}</span>`:''};
 async function load(){try{menu=await rpc('site_menu',{p_business:BUSINESS});list();bar();if($('sheet').open&&$('sheet').dataset.at==='cart')cartSheet()}catch{if(!menu)$('main').innerHTML=`<p class="wait">התפריט לא נטען. בדקו את החיבור ונסו שוב.<br><button class="go small" onclick="load()">לנסות שוב</button></p>`}}
 
@@ -124,7 +126,7 @@ function cartSheet(msg=''){
   if(quote&&Date.now()-quote.got>9e5)quote=null;if(byCourier())form.at=hours()[0]||'';   // a price is good for a quarter of an hour
   const ship=byCourier(),act=document.activeElement?.id,rows=cart.map(l=>read(l)),bad=rows.some(r=>r.bad);if(!menu.pay.includes(form.pay))form.pay=menu.pay[0];const at=hours(),slow=long()&&cart.map(l=>dish(l.id)).find(d=>d?.mins===long());if(!at.includes(form.at))form.at=at[0]||'';
   sheet('cart',`<h2 id="st">הסל</h2><ul class="cart">${rows.map((r,i)=>`<li><div class="t"><h3>${esc(r.name)}${cart[i].qty>1?` ×${cart[i].qty}`:''}</h3><i></i><b>${r.bad&&!r.sum?'':ils(r.sum)}</b></div>${r.said?`<p>${esc(r.said)}</p>`:''}${r.bad?`<p class="warn">${esc(r.bad)}</p>`:''}<div class="two">${dish(cart[i].id)&&!dish(cart[i].id).out?`<button data-edit="${i}">לשנות</button>`:''}<button data-drop="${i}">להוריד</button></div></li>`).join('')}</ul>
-  ${canShip()?ways('way'):''}
+  ${canShip()?ways():''}
   ${ship?`<div class="addr">${[['street','רחוב ומספר בית',80,'street-address','wide'],['city','עיר',40,'address-level2','wide'],['entrance','כניסה',12,'off',''],['floor','קומה',12,'off',''],['door','דירה',12,'off',''],['tip','הערה לשליח, אם צריך',200,'off','wide']].map(([k,t,n,a,w])=>`<label class="f ${w}">${t}<input id="${k}" data-addr="${k}" maxlength="${n}" autocomplete="${a}" value="${esc(me[k]??(k==='city'?'תל אביב':''))}"></label>`).join('')}</div>`:''}
   ${ship?'':`<label class="f">שעת איסוף<select id="at">${at.map(t=>`<option value="${t}" ${t===form.at?'selected':''}>${sameDay(t,menu.now)?'':day(t)+', '}${hour(t)}</option>`).join('')}</select></label>`}${slow?`<p class="d slow">${at.length?`${esc(slow.name)}: ההכנה לוקחת בערך ${slow.mins} דקות, ולכן השעות מתחילות מאוחר יותר.`:`${esc(slow.name)}: ההכנה לוקחת בערך ${slow.mins} דקות, ואין היום שעה שמספיקה. אפשר להוריד מהסל או להתקשר.`}</p>`:''}
   <label class="f">שם<input id="who" autocomplete="name" maxlength="60" value="${esc(me.who)}"></label>
@@ -206,7 +208,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button,[data-clo
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(d.g!=null){const g=dish(pick.id).groups[d.g],v=+t.value,a=pick.pick[d.g];pick.pick[d.g]=t.type==='radio'?[v]:t.checked?[...a,v].slice(-(g.max||1)):a.filter(x=>x!==v);dishSheet();$('box').querySelector(`[data-g="${d.g}"][value="${v}"]`)?.focus({preventScroll:true})}
   else if(d.p!=null){const n=dish(pick.id).parts[d.p].name;pick.off=pick.off.filter(x=>x!==n);pick.aside=pick.aside.filter(x=>x!==n);if(t.value!=='with')pick[t.value].push(n);dishSheet();$('box').querySelector(`[name="p${d.p}"][value="${t.value}"]`)?.focus({preventScroll:true})}
-  else if('way'in d){form.way=t.value;list();bar();if(t.name==='way')cartSheet();else document.querySelector(`[name=way0][value=${t.value}]`)?.focus({preventScroll:true})}else if(t.name==='pay'){form.pay=t.value;cartSheet()}else if(t.id==='at'){form.at=t.value;cartSheet()}else if(t.id==='ok')form.ok=t.checked});
+  else if(t.name==='way'){form.way=t.value;list();bar();cartSheet();$('box').querySelector(`[name=way][value=${t.value}]`)?.focus({preventScroll:true})}else if(t.name==='pay'){form.pay=t.value;cartSheet()}else if(t.id==='at'){form.at=t.value;cartSheet()}else if(t.id==='ok')form.ok=t.checked});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='who'||t.id==='phone')me[t.id]=t.value;else if(t.dataset.addr){me[t.dataset.addr]=t.value;if(quote){quote=null;const at=t.selectionStart;cartSheet();$(t.id).setSelectionRange(at,at)}}else if(t.id==='note')form.note=t.value});
 addEventListener('popstate',()=>location.reload());
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')token?look():load()});
