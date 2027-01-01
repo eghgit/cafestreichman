@@ -74,6 +74,8 @@ const me=mem.get('order-me',{who:'',phone:''}),form={at:'',note:'',pay:'',ok:fal
 let quote,menu,cart=mem.get('order-cart',[]),token=new URLSearchParams(location.search).get('o'),order,pick,busy=false,shown='';
 const TZ=()=>menu?.tz||order?.tz||'Asia/Jerusalem',hour=t=>new Date(t).toLocaleTimeString('he-IL',{timeZone:TZ(),hour:'2-digit',minute:'2-digit'}),day=t=>new Date(t).toLocaleDateString('he-IL',{timeZone:TZ(),weekday:'long',day:'numeric',month:'numeric'}),sameDay=(a,b)=>day(a)===day(b);
 // breakfast is served until noon: late(d) says whether the chosen hour, or every hour there is, comes after it
+// a dish that takes longer than the usual wait moves the first hour there is
+const long=()=>Math.max(0,...cart.map(l=>dish(l.id)?.mins||0)),hours=()=>{const n=long(),from=Math.max(Date.now(),Date.parse(menu.now))+n*6e4;return n?menu.slots.filter(t=>Date.parse(t)>=from):menu.slots};
 const clock=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:TZ(),hour:'2-digit',minute:'2-digit'}),late=(d,at)=>d.until&&(at?clock(at)>d.until:!menu.slots.some(t=>clock(t)<=d.until));
 const dish=id=>menu?.sections.flatMap(s=>s.items).find(i=>i.id===id);
 
@@ -86,7 +88,7 @@ function read(l){
   (d.less||[]).forEach(n=>said.push('יוצאת בלי '+n));if(late(d,form.at))bad=`רק לאיסוף עד ${d.until}`;
   return{name:d.name,said:said.join(' · '),bad,sum:one*l.qty}
 }
-const food=()=>cart.reduce((s,l)=>s+read(l).sum,0),byCourier=()=>form.way==='ship'&&!!menu?.ship,total=()=>food()+(byCourier()&&quote?+quote.price:0),count=()=>cart.reduce((s,l)=>s+l.qty,0),keep=()=>{mem.set('order-cart',cart);bar()};
+const food=()=>cart.reduce((s,l)=>s+read(l).sum,0),canShip=()=>!!menu?.ship&&long()<=60,byCourier=()=>form.way==='ship'&&canShip(),total=()=>food()+(byCourier()&&quote?+quote.price:0),count=()=>cart.reduce((s,l)=>s+l.qty,0),keep=()=>{mem.set('order-cart',cart);bar()};
 function bar(){const b=$('bar');b.hidden=!!token||!cart.length;b.innerHTML=`<span>לסל, ${count()===1?'מנה אחת':count()+' מנות'}</span><b>${ils(food())}</b>`;document.body.classList.toggle('has-bar',!b.hidden)}
 
 // ---- the menu
@@ -116,12 +118,12 @@ function dishSheet(){
 }
 function cartSheet(msg=''){
   if(!cart.length)return $('sheet').close();
-  if(quote&&Date.now()-quote.got>9e5)quote=null;if(byCourier())form.at=menu.slots[0]||'';   // a price is good for a quarter of an hour
-  const ship=byCourier(),act=document.activeElement?.id,rows=cart.map(l=>read(l)),bad=rows.some(r=>r.bad);if(!menu.pay.includes(form.pay))form.pay=menu.pay[0];if(!menu.slots.includes(form.at))form.at=menu.slots[0]||'';
+  if(quote&&Date.now()-quote.got>9e5)quote=null;if(byCourier())form.at=hours()[0]||'';   // a price is good for a quarter of an hour
+  const ship=byCourier(),act=document.activeElement?.id,rows=cart.map(l=>read(l)),bad=rows.some(r=>r.bad);if(!menu.pay.includes(form.pay))form.pay=menu.pay[0];const at=hours(),slow=long()&&cart.map(l=>dish(l.id)).find(d=>d?.mins===long());if(!at.includes(form.at))form.at=at[0]||'';
   sheet('cart',`<h2 id="st">הסל</h2><ul class="cart">${rows.map((r,i)=>`<li><div class="t"><h3>${esc(r.name)}${cart[i].qty>1?` ×${cart[i].qty}`:''}</h3><i></i><b>${r.bad&&!r.sum?'':ils(r.sum)}</b></div>${r.said?`<p>${esc(r.said)}</p>`:''}${r.bad?`<p class="warn">${esc(r.bad)}</p>`:''}<div class="two">${dish(cart[i].id)&&!dish(cart[i].id).out?`<button data-edit="${i}">לשנות</button>`:''}<button data-drop="${i}">להוריד</button></div></li>`).join('')}</ul>
-  ${menu.ship?`<fieldset><legend>איך לקבל</legend><div class="opts">${[['self','איסוף עצמי'],['ship','משלוח עם שליח של וולט']].map(([v,t])=>`<label class="opt"><input type="radio" name="way" value="${v}" ${form.way===v?'checked':''}><span>${t}</span></label>`).join('')}</div></fieldset>`:''}
+  ${canShip()?`<fieldset><legend>איך לקבל</legend><div class="opts">${[['self','איסוף עצמי'],['ship','משלוח עם שליח של וולט']].map(([v,t])=>`<label class="opt"><input type="radio" name="way" value="${v}" ${form.way===v?'checked':''}><span>${t}</span></label>`).join('')}</div></fieldset>`:''}
   ${ship?`<div class="addr">${[['street','רחוב ומספר בית',80,'street-address','wide'],['city','עיר',40,'address-level2','wide'],['entrance','כניסה',12,'off',''],['floor','קומה',12,'off',''],['door','דירה',12,'off',''],['tip','הערה לשליח, אם צריך',200,'off','wide']].map(([k,t,n,a,w])=>`<label class="f ${w}">${t}<input id="${k}" data-addr="${k}" maxlength="${n}" autocomplete="${a}" value="${esc(me[k]??(k==='city'?'תל אביב':''))}"></label>`).join('')}</div>`:''}
-  ${ship?'':`<label class="f">שעת איסוף<select id="at">${menu.slots.map(t=>`<option value="${t}" ${t===form.at?'selected':''}>${sameDay(t,menu.now)?'':day(t)+', '}${hour(t)}</option>`).join('')}</select></label>`}
+  ${ship?'':`<label class="f">שעת איסוף<select id="at">${at.map(t=>`<option value="${t}" ${t===form.at?'selected':''}>${sameDay(t,menu.now)?'':day(t)+', '}${hour(t)}</option>`).join('')}</select></label>`}${slow?`<p class="d slow">${at.length?`${esc(slow.name)}: ההכנה לוקחת בערך ${slow.mins} דקות, ולכן השעות מתחילות מאוחר יותר.`:`${esc(slow.name)}: ההכנה לוקחת בערך ${slow.mins} דקות, ואין היום שעה שמספיקה. אפשר להוריד מהסל או להתקשר.`}</p>`:''}
   <label class="f">שם<input id="who" autocomplete="name" maxlength="60" value="${esc(me.who)}"></label>
   <label class="f">טלפון נייד<input id="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="20" value="${esc(me.phone)}"></label>
   <label class="f">הערה למטבח, אם צריך<input id="note" maxlength="200" value="${esc(form.note)}"></label>
@@ -129,10 +131,10 @@ function cartSheet(msg=''){
   <label class="terms"><input type="checkbox" id="ok" ${form.ok?'checked':''}><span><a href="terms.html" target="_blank">תנאי ההזמנה והפרטיות</a> מקובלים עליי</span></label>
   <p class="d">יש אלרגיה? דברו איתנו לפני ההזמנה: <a href="tel:+97237776363"><bdi dir="ltr">${PHONE}</bdi></a></p>
   <p class="warn" role="alert" ${msg?'':'hidden'}>${esc(msg)}</p>
-  <div class="end"><button class="go" ${ship&&!quote?'data-price':'data-send'} ${busy||bad||menu.state!=='open'?'disabled':''}>${busy?(ship&&!quote?'בודקים עם וולט…':'שולחים…'):ship&&!quote?'כמה עולה המשלוח ומתי יגיע':ship||form.pay==='online'?`לתשלום · ${ils(total())}`:`להזמין · ${ils(total())}`}</button></div>`);
+  <div class="end"><button class="go" ${ship&&!quote?'data-price':'data-send'} ${busy||bad||!at.length||menu.state!=='open'?'disabled':''}>${busy?(ship&&!quote?'בודקים עם וולט…':'שולחים…'):ship&&!quote?'כמה עולה המשלוח ומתי יגיע':ship||form.pay==='online'?`לתשלום · ${ils(total())}`:`להזמין · ${ils(total())}`}</button></div>`);
   if(act&&$(act)&&$('box').contains($(act)))$(act).focus()
 }
-const addrOf=()=>({street:me.street,city:me.city??'תל אביב',floor:me.floor,entrance:me.entrance,door:me.door,note:me.tip});
+const addrOf=()=>({street:me.street,city:me.city??'תל אביב',floor:me.floor,entrance:me.entrance,door:me.door,note:me.tip,...(long()?{mins:long()}:{})});
 const FAR={area:'וולט לא מגיעים לכתובת הזאת. אפשר לאסוף אצלנו.',closed:'אין שליחים כרגע. אפשר לאסוף אצלנו, או לנסות עוד מעט.',address:'לא מצאנו את הכתובת. צריך רחוב, מספר בית ועיר.',many:'יש עכשיו הרבה פניות. נסו שוב בעוד כמה דקות.',off:'אין משלוחים כרגע. אפשר לאסוף אצלנו.'};
 async function price(){
   if(busy)return;busy=true;cartSheet();const a=addrOf();let r;try{r=await courier({do:'price',business:BUSINESS,addr:a})}catch{}busy=false;
